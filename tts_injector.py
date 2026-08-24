@@ -64,11 +64,50 @@ def _debug_report(hypothesis_id: str, location: str, message: str, data: dict) -
 # #endregion
 
 # 配置 pydub 使用 imageio-ffmpeg 的 ffmpeg
+# ffmpeg 路径解析（不再静默吞掉异常，便于排查提权后环境异常）
+_FFMPEG_PATH = ""
 try:
     import imageio_ffmpeg
-    os.environ["FFMPEG_BINARY"] = imageio_ffmpeg.get_ffmpeg_exe()
-except Exception:
-    pass  # 如果 imageio-ffmpeg 不可用，让 pydub 自己找
+    _FFMPEG_PATH = imageio_ffmpeg.get_ffmpeg_exe()
+    os.environ["FFMPEG_BINARY"] = _FFMPEG_PATH
+except Exception as _e:
+    logger.warning("imageio_ffmpeg 解析 ffmpeg 失败: %s", _e)
+
+
+def _resolve_ffmpeg_path() -> str:
+    """实时解析 ffmpeg 可执行文件路径。
+
+    优先级：
+    1. 模块级 _FFMPEG_PATH（imageio_ffmpeg 解析结果）
+    2. 环境变量 FFMPEG_BINARY
+    3. shutil.which('ffmpeg')（系统 PATH）
+    4. 重新尝试 imageio_ffmpeg.get_ffmpeg_exe()
+    """
+    global _FFMPEG_PATH
+    if _FFMPEG_PATH and os.path.exists(_FFMPEG_PATH):
+        return _FFMPEG_PATH
+    env_path = os.environ.get("FFMPEG_BINARY", "")
+    if env_path and os.path.exists(env_path):
+        _FFMPEG_PATH = env_path
+        return env_path
+    try:
+        import shutil
+        which_path = shutil.which("ffmpeg")
+        if which_path and os.path.exists(which_path):
+            _FFMPEG_PATH = which_path
+            return which_path
+    except Exception:
+        pass
+    try:
+        import imageio_ffmpeg as _iff
+        exe = _iff.get_ffmpeg_exe()
+        if exe and os.path.exists(exe):
+            _FFMPEG_PATH = exe
+            os.environ["FFMPEG_BINARY"] = exe
+            return exe
+    except Exception as _e:
+        logger.warning("实时解析 ffmpeg 失败: %s", _e)
+    return "ffmpeg"  # 最后 fallback，可能触发 WinError 2
 
 # 可选导入
 AudioSegment = None
@@ -287,7 +326,9 @@ class TTSInjector:
         try:
             communicate = edge_tts.Communicate(text, self.voice, rate=self.rate, volume=self.volume)
             asyncio.run(communicate.save(mp3_path))
-            ffmpeg_path = os.environ.get("FFMPEG_BINARY", "ffmpeg")
+            ffmpeg_path = _resolve_ffmpeg_path()
+            if not os.path.exists(ffmpeg_path):
+                raise RuntimeError(f"ffmpeg 不存在: {ffmpeg_path}")
             command = [
                 ffmpeg_path,
                 "-y",
@@ -400,7 +441,10 @@ class TTSInjector:
             suffix=".wav", delete=False, prefix="tts_audio_"
         ).name
         try:
-            ffmpeg_path = os.environ.get("FFMPEG_BINARY", "ffmpeg")
+            ffmpeg_path = _resolve_ffmpeg_path()
+            if not os.path.exists(ffmpeg_path):
+                logger.error("ffmpeg 不存在: %s", ffmpeg_path)
+                return ""
             command = [
                 ffmpeg_path, "-y", "-loglevel", "error",
                 "-i", audio_path, "-f", "wav", wav_path,

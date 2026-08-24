@@ -299,7 +299,7 @@ class ETSAutomation:
 
         优化匹配逻辑：
         1. 提取屏幕核心文本（移除窗口标题/状态提示/题号等噪声）
-        2. 双向子串匹配：材料包含在屏幕中(0.95) 或 屏幕包含在材料中(0.9)
+        2. 优先判断材料是否完整出现在屏幕中，再按片段覆盖率匹配
         3. 覆盖率匹配：材料在屏幕核心文本中的匹配比例（不受噪声稀释）
 
         Returns:
@@ -337,6 +337,14 @@ class ETSAutomation:
             # OCR 可能把两段材料交错显示，整篇 SequenceMatcher 会因此误判。
             normalized_screen = normalize_match_text(core_screen)
             normalized_material = normalize_match_text(material)
+            if normalized_material and normalized_material in normalized_screen:
+                score = 1.0
+                if score > best_score:
+                    best_score = score
+                    best_folder = folder
+                    best_eid = exercise_id
+                continue
+
             material_sentences = [
                 part.strip()
                 for part in re.split(r"(?<=[.!?])\s+", material)
@@ -352,26 +360,40 @@ class ETSAutomation:
                 if not normalized_sentence:
                     continue
                 total_length += len(normalized_sentence)
-                # 屏幕中已经出现完整句子时，直接按完整命中处理。
                 if normalized_sentence in normalized_screen:
                     matched_length += len(normalized_sentence)
                     continue
 
-                # OCR 有少量字符错误时，在屏幕中按窗口做局部模糊匹配。
-                window_size = len(normalized_sentence)
-                best_local = 0
-                step = max(1, window_size // 10)
-                for start in range(
-                    0, max(1, len(normalized_screen) - window_size + 1), step
-                ):
-                    window = normalized_screen[start:start + window_size]
-                    local_score = difflib.SequenceMatcher(
-                        None, normalized_sentence, window, autojunk=False
-                    ).ratio()
-                    best_local = max(best_local, local_score)
-                matched_length += round(len(normalized_sentence) * best_local)
+                # 将句子拆成短片段。中间缺字时，只扣除缺失片段的分数。
+                fragment_size = 12
+                fragments = [
+                    normalized_sentence[start:start + fragment_size]
+                    for start in range(0, len(normalized_sentence), fragment_size)
+                ]
+                for fragment in fragments:
+                    if not fragment:
+                        continue
+                    if fragment in normalized_screen:
+                        matched_length += len(fragment)
+                        continue
 
-            # 以材料句子命中覆盖率作为主分，不受屏幕中其他 UI 文本影响。
+                    # OCR 少量错字时，对当前片段进行局部模糊匹配。
+                    best_local = 0.0
+                    window_size = len(fragment)
+                    step = max(1, window_size // 3)
+                    for start in range(
+                        0, max(1, len(normalized_screen) - window_size + 1), step
+                    ):
+                        window = normalized_screen[start:start + window_size]
+                        local_score = difflib.SequenceMatcher(
+                            None, fragment, window, autojunk=False
+                        ).ratio()
+                        best_local = max(best_local, local_score)
+                    # 短片段的模糊命中必须达到较高相似度，避免 UI 文本误命中。
+                    if best_local >= 0.75:
+                        matched_length += round(len(fragment) * best_local)
+
+            # 以材料片段命中覆盖率作为主分，不受屏幕中其他 UI 文本影响。
             score = matched_length / total_length if total_length else 0
 
             if score > best_score:
@@ -379,8 +401,8 @@ class ETSAutomation:
                 best_folder = folder
                 best_eid = exercise_id
 
-        # 阈值：相似度 >= 0.9 才认为匹配
-        if best_score >= 0.9 and best_folder:
+        # 阈值：相似度 >= 0.7 才认为匹配
+        if best_score >= 0.7 and best_folder:
             # 缓存匹配结果，后续装填直接用
             self._matched_exercise_id = best_eid
             self._matched_folder = best_folder
@@ -395,7 +417,7 @@ class ETSAutomation:
             return (best_folder, best_eid, best_score)
 
         logger.warning(
-            "本地匹配练习失败: best_score=%.3f (低于阈值0.9), core_len=%d",
+            "本地匹配练习失败: best_score=%.3f (低于阈值0.7), core_len=%d",
             best_score, len(core_screen),
         )
         logger.warning("core_screen=%s,", core_screen)

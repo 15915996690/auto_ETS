@@ -16,7 +16,7 @@
 ; =====================================================================
 
 !define APP_NAME "E听说小助手"
-!define APP_VERSION "2.2.1"
+!define APP_VERSION "2.2.2"
 !define APP_PUBLISHER "Auto_ETS"
 !define APP_EXE "e_assistant.exe"
 !define APP_URL "https://github.com/Auto_ETS/auto_ets"

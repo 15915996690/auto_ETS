@@ -74,6 +74,24 @@ except Exception as _e:
     logger.warning("imageio_ffmpeg 解析 ffmpeg 失败: %s", _e)
 
 
+def _find_ffmpeg_in_imageio() -> str:
+    """绕过 imageio_ffmpeg.get_ffmpeg_exe()（依赖 pkg_resources），
+    直接扫描 imageio_ffmpeg/binaries 目录定位 ffmpeg.exe。
+    """
+    try:
+        import imageio_ffmpeg as _iff
+        bin_dir = os.path.join(os.path.dirname(_iff.__file__), "binaries")
+        if os.path.isdir(bin_dir):
+            # 优先选择当前平台架构匹配的 ffmpeg
+            for name in os.listdir(bin_dir):
+                low = name.lower()
+                if low.startswith("ffmpeg") and low.endswith(".exe"):
+                    return os.path.join(bin_dir, name)
+    except Exception as _e:
+        logger.warning("扫描 imageio_ffmpeg/binaries 失败: %s", _e)
+    return ""
+
+
 def _resolve_ffmpeg_path() -> str:
     """实时解析 ffmpeg 可执行文件路径。
 
@@ -81,7 +99,8 @@ def _resolve_ffmpeg_path() -> str:
     1. 模块级 _FFMPEG_PATH（imageio_ffmpeg 解析结果）
     2. 环境变量 FFMPEG_BINARY
     3. shutil.which('ffmpeg')（系统 PATH）
-    4. 重新尝试 imageio_ffmpeg.get_ffmpeg_exe()
+    4. 直接扫描 imageio_ffmpeg/binaries 目录（绕过 pkg_resources）
+    5. 重新尝试 imageio_ffmpeg.get_ffmpeg_exe()
     """
     global _FFMPEG_PATH
     if _FFMPEG_PATH and os.path.exists(_FFMPEG_PATH):
@@ -98,6 +117,12 @@ def _resolve_ffmpeg_path() -> str:
             return which_path
     except Exception:
         pass
+    # 直接扫描 imageio_ffmpeg/binaries 目录，不依赖 pkg_resources
+    direct_path = _find_ffmpeg_in_imageio()
+    if direct_path and os.path.exists(direct_path):
+        _FFMPEG_PATH = direct_path
+        os.environ["FFMPEG_BINARY"] = direct_path
+        return direct_path
     try:
         import imageio_ffmpeg as _iff
         exe = _iff.get_ffmpeg_exe()

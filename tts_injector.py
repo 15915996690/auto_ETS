@@ -74,21 +74,28 @@ except Exception as _e:
     logger.warning("imageio_ffmpeg 解析 ffmpeg 失败: %s", _e)
 
 
-def _find_ffmpeg_in_imageio() -> str:
-    """绕过 imageio_ffmpeg.get_ffmpeg_exe()（依赖 pkg_resources），
-    直接扫描 imageio_ffmpeg/binaries 目录定位 ffmpeg.exe。
+def _find_ffmpeg_in_filesystem() -> str:
+    """完全不 import imageio_ffmpeg（避免触发 pkg_resources 依赖），
+    直接扫描 sys.path 和 sys.executable 附近的 site-packages 定位 ffmpeg.exe。
     """
-    try:
-        import imageio_ffmpeg as _iff
-        bin_dir = os.path.join(os.path.dirname(_iff.__file__), "binaries")
+    import sys as _sys
+    search_dirs = list(_sys.path)
+    # 基于 sys.executable 推导 site-packages，覆盖 conda/venv/系统安装
+    exe_dir = os.path.dirname(_sys.executable)
+    search_dirs.extend([
+        os.path.join(exe_dir, "Lib", "site-packages"),
+        os.path.join(exe_dir, "lib", "site-packages"),
+        os.path.join(exe_dir, "..", "Lib", "site-packages"),
+    ])
+    for base in search_dirs:
+        if not base or not os.path.isdir(base):
+            continue
+        bin_dir = os.path.join(base, "imageio_ffmpeg", "binaries")
         if os.path.isdir(bin_dir):
-            # 优先选择当前平台架构匹配的 ffmpeg
             for name in os.listdir(bin_dir):
                 low = name.lower()
                 if low.startswith("ffmpeg") and low.endswith(".exe"):
                     return os.path.join(bin_dir, name)
-    except Exception as _e:
-        logger.warning("扫描 imageio_ffmpeg/binaries 失败: %s", _e)
     return ""
 
 
@@ -117,21 +124,14 @@ def _resolve_ffmpeg_path() -> str:
             return which_path
     except Exception:
         pass
-    # 直接扫描 imageio_ffmpeg/binaries 目录，不依赖 pkg_resources
-    direct_path = _find_ffmpeg_in_imageio()
+    # 直接扫描 imageio_ffmpeg/binaries 目录，不 import imageio_ffmpeg（绕过 pkg_resources）
+    direct_path = _find_ffmpeg_in_filesystem()
     if direct_path and os.path.exists(direct_path):
         _FFMPEG_PATH = direct_path
         os.environ["FFMPEG_BINARY"] = direct_path
+        logger.info("已通过文件系统扫描定位 ffmpeg: %s", direct_path)
         return direct_path
-    try:
-        import imageio_ffmpeg as _iff
-        exe = _iff.get_ffmpeg_exe()
-        if exe and os.path.exists(exe):
-            _FFMPEG_PATH = exe
-            os.environ["FFMPEG_BINARY"] = exe
-            return exe
-    except Exception as _e:
-        logger.warning("实时解析 ffmpeg 失败: %s", _e)
+    logger.error("无法定位 ffmpeg（所有解析方式均失败）")
     return "ffmpeg"  # 最后 fallback，可能触发 WinError 2
 
 # 可选导入

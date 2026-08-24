@@ -56,6 +56,19 @@ def _ensure_admin() -> bool:
     return False
 
 
+# 提权前预解析 ffmpeg 路径，通过环境变量传递给提权后的子进程
+# （提权前 pkg_resources 可用；提权后可能不可用，故需预解析作为兜底）
+def _preload_ffmpeg_path() -> None:
+    try:
+        import imageio_ffmpeg
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+        if exe:
+            os.environ["FFMPEG_BINARY"] = exe
+    except Exception:
+        pass
+
+
+_preload_ffmpeg_path()
 _ELEVATION_STARTED = _ensure_admin()
 if not _ELEVATION_STARTED:
     sys.exit(1)

@@ -1,10 +1,10 @@
-; =====================================================================
+﻿; =====================================================================
 ; NSIS 安装脚本 - E听说小助手 (Auto_ETS)
 ; =====================================================================
 ; 编译方式：
 ;   makensis installer.nsi
 ; 输出：
-;   auto_ets_installer_setup.exe
+;   auto_ETS_setup.exe
 ;
 ; 前置条件：
 ;   1. 已通过 PyInstaller 生成 dist/e_assistant/ 目录
@@ -16,7 +16,7 @@
 ; =====================================================================
 
 !define APP_NAME "E听说小助手"
-!define APP_VERSION "2.2.0"
+!define APP_VERSION "2.2.1"
 !define APP_PUBLISHER "Auto_ETS"
 !define APP_EXE "e_assistant.exe"
 !define APP_URL "https://github.com/Auto_ETS/auto_ets"

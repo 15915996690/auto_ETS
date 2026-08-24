@@ -16,7 +16,7 @@
 ; =====================================================================
 
 !define APP_NAME "E听说小助手"
-!define APP_VERSION "2.1"
+!define APP_VERSION "2.2.0"
 !define APP_PUBLISHER "Auto_ETS"
 !define APP_EXE "e_assistant.exe"
 !define APP_URL "https://github.com/Auto_ETS/auto_ets"
@@ -27,7 +27,7 @@
 ; 基本安装包信息
 ; ---------------------------------------------------------------------
 Name "${APP_NAME}"
-OutFile "E听说小助手_setup.exe"
+OutFile "auto_ETS_setup.exe"
 InstallDir "$PROGRAMFILES64\E听说小助手"
 InstallDirRegKey HKLM "${APP_REGKEY}" "InstallDir"
 RequestExecutionLevel admin      ; 需管理员权限：安装驱动 + 写 HKLM
